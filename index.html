@@ -190,6 +190,11 @@
   .featured__carousel::before { left: 0; background: linear-gradient(to right, var(--color-bg-warm) 8%, transparent 100%); }
   .featured__carousel::after { right: 0; background: linear-gradient(to left, var(--color-bg-warm) 8%, transparent 100%); }
   .featured__track { display: flex; gap: 2rem; will-change: transform; padding: 0 2.5rem; justify-content: center; }
+  /* T51-DRAG: la ruleta se ve agarrable y no selecciona texto ni arrastra imagenes */
+  #featuredTrack, #bestsellersTrack { cursor: grab; }
+  #featuredTrack.is-dragging, #bestsellersTrack.is-dragging { cursor: grabbing; }
+  #featuredTrack.is-dragging, #featuredTrack.is-dragging *, #bestsellersTrack.is-dragging, #bestsellersTrack.is-dragging * { user-select: none; }
+  #featuredTrack img, #bestsellersTrack img { -webkit-user-drag: none; }
   .featured__nav-btn { position: absolute; top: 35%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; background: rgba(246, 242, 236, 0.8); backdrop-filter: blur(8px); border: 1px solid rgba(42, 27, 71, 0.1); display: flex; align-items: center; justify-content: center; color: var(--color-text-primary); font-size: 18px; z-index: 10; transition: all 300ms var(--ease-quiet); box-shadow: 0 4px 15px rgba(42, 27, 71, 0.05); }
   .featured__nav-btn--prev { left: 1.5rem; }
   .featured__nav-btn--next { right: 1.5rem; }
@@ -428,7 +433,9 @@
   .amara__glow--2 { top: auto; bottom: -20%; left: -10%; right: auto; width: 50vw; height: 50vw; background: radial-gradient(circle, var(--color-accent-lotus) 0%, transparent 60%); opacity: 0.15; }
   .amara__container { max-width: 1400px; margin: 0 auto; display: grid; grid-template-columns: 1fr 1.2fr; gap: 5rem; align-items: center; position: relative; }
   .amara__media { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 2px; }
-  .amara__media img { width: 100%; height: 100%; object-fit: cover; will-change: transform; object-position: center 85%; }
+  .amara__media img { width: 100%; height: 100%; object-fit: cover; will-change: transform; object-position: center 85%; transition: transform 1200ms var(--ease-quiet); }
+  /* amara-hover: la imagen de la maestra se acerca suavemente al pasar el cursor */
+  .amara__media-link:hover .amara__media img { transform: scale(1.06); animation: none; }
   .amara__media-link { display: block; position: relative; cursor: pointer; text-decoration: none; color: inherit; }
   .amara__media-link::after { content: ''; position: absolute; inset: 0; z-index: 2; border-radius: 2px; box-shadow: inset 0 0 0 0 rgba(232,168,196,0); transition: box-shadow 400ms var(--ease-quiet); pointer-events: none; }
   .amara__media-link:hover::after { box-shadow: inset 0 0 0 2px rgba(232,168,196,0.6); }
@@ -1644,6 +1651,52 @@
       gsap.set(track, { x: -moveAmount });
       gsap.to(track, { x: 0, duration: 0.6, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
     });
+    // T51-DRAG: la ruleta tambien se mueve arrastrando con el cursor (mouse);
+    // al soltar avanza/retrocede una tarjeta y un clic tras arrastrar no abre nada
+    let dDown = false, dMoved = false, dStart = 0, dX0 = 0, dTotal = 0;
+    track.addEventListener('dragstart', function(e) { e.preventDefault(); });
+    track.addEventListener('pointerdown', function(e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (e.target.closest('button, a')) return;
+      gsap.killTweensOf(track); isAnimating = false;
+      dDown = true; dMoved = false; dStart = e.clientX;
+      dX0 = parseFloat(gsap.getProperty(track, 'x')) || 0; dTotal = dX0;
+      track.classList.add('is-dragging');
+    });
+    window.addEventListener('pointermove', function(e) {
+      if (!dDown) return;
+      const dx = e.clientX - dStart;
+      const move = getMoveAmount() || 1;
+      dTotal = Math.max(-move, Math.min(move, dX0 + dx));
+      if (!dMoved && Math.abs(dx) > 6) dMoved = true;
+      gsap.set(track, { x: dTotal });
+    });
+    window.addEventListener('pointerup', function() {
+      if (!dDown) return;
+      dDown = false;
+      track.classList.remove('is-dragging');
+      const move = getMoveAmount();
+      const umbral = Math.min(90, (move || 200) * 0.28);
+      if (!dMoved || !move) {
+        gsap.to(track, { x: 0, duration: 0.45, ease: 'power3.out' });
+        setTimeout(function() { dMoved = false; }, 60);
+        return;
+      }
+      isAnimating = true;
+      if (dTotal <= -umbral) {
+        gsap.to(track, { x: -move, duration: 0.6, ease: 'power3.out', onComplete: () => { track.appendChild(track.firstElementChild); gsap.set(track, { x: 0 }); isAnimating = false; } });
+      } else if (dTotal >= umbral) {
+        track.insertBefore(track.lastElementChild, track.firstElementChild);
+        gsap.set(track, { x: dTotal - move });
+        gsap.to(track, { x: 0, duration: 0.6, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
+      } else {
+        gsap.to(track, { x: 0, duration: 0.45, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
+      }
+      setTimeout(function() { dMoved = false; }, 60);
+    });
+    track.addEventListener('click', function(e) {
+      if (dMoved) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
   }
   initBestsellersCarousel();
 
@@ -1674,6 +1727,52 @@
       gsap.set(track, { x: -moveAmount });
       gsap.to(track, { x: 0, duration: 0.6, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
     });
+    // T51-DRAG: la ruleta tambien se mueve arrastrando con el cursor (mouse);
+    // al soltar avanza/retrocede una tarjeta y un clic tras arrastrar no abre nada
+    let dDown = false, dMoved = false, dStart = 0, dX0 = 0, dTotal = 0;
+    track.addEventListener('dragstart', function(e) { e.preventDefault(); });
+    track.addEventListener('pointerdown', function(e) {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      if (e.target.closest('button, a')) return;
+      gsap.killTweensOf(track); isAnimating = false;
+      dDown = true; dMoved = false; dStart = e.clientX;
+      dX0 = parseFloat(gsap.getProperty(track, 'x')) || 0; dTotal = dX0;
+      track.classList.add('is-dragging');
+    });
+    window.addEventListener('pointermove', function(e) {
+      if (!dDown) return;
+      const dx = e.clientX - dStart;
+      const move = getMoveAmount() || 1;
+      dTotal = Math.max(-move, Math.min(move, dX0 + dx));
+      if (!dMoved && Math.abs(dx) > 6) dMoved = true;
+      gsap.set(track, { x: dTotal });
+    });
+    window.addEventListener('pointerup', function() {
+      if (!dDown) return;
+      dDown = false;
+      track.classList.remove('is-dragging');
+      const move = getMoveAmount();
+      const umbral = Math.min(90, (move || 200) * 0.28);
+      if (!dMoved || !move) {
+        gsap.to(track, { x: 0, duration: 0.45, ease: 'power3.out' });
+        setTimeout(function() { dMoved = false; }, 60);
+        return;
+      }
+      isAnimating = true;
+      if (dTotal <= -umbral) {
+        gsap.to(track, { x: -move, duration: 0.6, ease: 'power3.out', onComplete: () => { track.appendChild(track.firstElementChild); gsap.set(track, { x: 0 }); isAnimating = false; } });
+      } else if (dTotal >= umbral) {
+        track.insertBefore(track.lastElementChild, track.firstElementChild);
+        gsap.set(track, { x: dTotal - move });
+        gsap.to(track, { x: 0, duration: 0.6, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
+      } else {
+        gsap.to(track, { x: 0, duration: 0.45, ease: 'power3.out', onComplete: () => { isAnimating = false; } });
+      }
+      setTimeout(function() { dMoved = false; }, 60);
+    });
+    track.addEventListener('click', function(e) {
+      if (dMoved) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
   }
   initFeaturedCarousel();
 
@@ -1946,7 +2045,7 @@
     ScrollTrigger.create({
       trigger: section, start: 'top 75%', once: true, onEnter: () => {
         if (media) gsap.fromTo(media, { clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0 0)', duration: 1.4, ease: 'power4.inOut' });
-        if (img) gsap.fromTo(img, { scale: 1.3 }, { scale: 1, duration: 1.6, ease: 'power3.out' });
+        if (img) gsap.fromTo(img, { scale: 1.3 }, { scale: 1, duration: 1.6, ease: 'power3.out', onComplete: () => { gsap.set(img, { clearProps: 'transform' }); } });
         if (content) gsap.fromTo(content.children, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 1, stagger: 0.1, ease: 'power3.out', delay: 0.3 });
       }
     });
